@@ -1,119 +1,177 @@
 <?php
-/*
-Plugin Name: Basic Auth for WP-Admin
-Plugin URI: https://www.evolurise.com/
-Description: Add an additionnal layer of security with this super light plugin that adds a basic authentication HTTP to the wp-admin and wp-login pages.
-Version: 1.0
-Author: Evolurise - Walid SADFI
-text-domain: basic-auth-for-wp-admin
-License: GPL2
-*/
+/**
+ * Plugin Name:       Basic Auth for WP-Admin
+ * Plugin URI:        https://github.com/walidsadfi-evolurise/Basic-Auth-for-WP-Admin
+ * Description:       Adds an HTTP Basic Authentication layer in front of wp-login.php and wp-admin for visitors who are not logged in. Front-end AJAX and cron keep working.
+ * Version:           1.1.0
+ * Requires at least: 5.9
+ * Requires PHP:      7.4
+ * Author:            Walid Sadfi
+ * Author URI:        https://github.com/walidsadfi-evolurise
+ * License:           GPL-2.0-or-later
+ * License URI:       https://www.gnu.org/licenses/gpl-2.0.html
+ * Text Domain:       basic-auth-for-wp-admin
+ *
+ * @package BasicAuthForWpAdmin
+ */
 
-/*  Copyright 2023 Evolurise  (email : hello@evolurise.com)
+defined( 'ABSPATH' ) || exit;
 
-    This program is free software; you can redistribute it and/or modify
-    it under the terms of the GNU General Public License, version 2, as
-    published by the Free Software Foundation.
+define( 'BASIC_AUTH_FOR_WP_ADMIN_VERSION', '1.1.0' );
 
-    This program is distributed in the hope that it will be useful,
-    but WITHOUT ANY WARRANTY; without even the implied warranty of
-    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-    GNU General Public License for more details.
+/**
+ * Paths that must stay reachable without Basic Auth even though they live
+ * under /wp-admin/: front-end AJAX (WooCommerce, forms), cron, async uploads.
+ *
+ * @return string[]
+ */
+function basic_auth_for_wp_admin_bypass_paths() {
+	return apply_filters(
+		'basic_auth_for_wp_admin_bypass_paths',
+		array(
+			'/wp-admin/admin-ajax.php',
+			'/wp-admin/admin-post.php',
+			'/wp-admin/async-upload.php',
+			'/wp-cron.php',
+		)
+	);
+}
 
-    You should have received a copy of the GNU General Public License
-    along with this program; if not, write to the Free Software
-    Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
-*/
-
-defined( 'ABSPATH' ) or die( 'No script kiddies please!' );
-
-add_action( 'init', 'basic_auth_for_wp_admin' );
-add_action( 'admin_init', 'basic_auth_for_wp_admin_options_init' );
-echo '<link rel="stylesheet" type="text/css" href="' . esc_url( plugin_dir_url( __FILE__ ) . 'styles_admin.css' ) . '">';
-
-
+/**
+ * Challenge anonymous requests to wp-login.php and wp-admin.
+ */
 function basic_auth_for_wp_admin() {
-    if ( ! is_user_logged_in() ) {
-        $options = get_option( 'basic_auth_for_wp_admin_options' );
-        $user = esc_attr( $options['username'] );
-        $pass = esc_attr( $options['password'] );
-        $valid_pages = array( '/wp-admin/', '/wp-login.php' );
-        $valid = false;
-        foreach ( $valid_pages as $page ) {
-            if ( strpos( $_SERVER['PHP_SELF'], $page ) !== false ) {
-                $valid = true;
-                break;
-            }
-        }
-        if ( ! $valid ) {
-            return;
-        }
-        if ( ! isset( $_SERVER['PHP_AUTH_USER'] ) || ! isset( $_SERVER['PHP_AUTH_PW'] ) ) {
-            header( 'WWW-Authenticate: Basic realm="Access denied"' );
-            header( 'HTTP/1.0 401 Unauthorized' );
-            die( esc_html( 'Access denied' ) );
-        }
-        if ( $_SERVER['PHP_AUTH_USER'] != $user || !wp_check_password($_SERVER['PHP_AUTH_PW'],$pass,$user) ) {
-            header( 'WWW-Authenticate: Basic realm="Access denied"' );
-            header( 'HTTP/1.0 401 Unauthorized' );
-            die( esc_html( 'Access denied' ) );
-        }
-    }
-}
+	if ( is_user_logged_in() || ( defined( 'WP_CLI' ) && WP_CLI ) || ( defined( 'DOING_CRON' ) && DOING_CRON ) ) {
+		return;
+	}
 
-function basic_auth_for_wp_admin_options_init() {
-    register_setting( 'basic_auth_for_wp_admin_options', 'basic_auth_for_wp_admin_options', 'basic_auth_for_wp_admin_options_validate' );
-    add_settings_section( 'basic_auth_for_wp_admin_section', esc_html__( 'Basic Auth for WP-Admin Settings', 'basic-auth-for-wp-admin' ), 'basic_auth_for_wp_admin_section_callback', 'basic_auth_for_wp_admin' );
-    add_settings_field( 'basic_auth_for_wp_admin_username', esc_html__( 'Username', 'basic-auth-for-wp-admin' ), 'basic_auth_for_wp_admin_username_callback', 'basic_auth_for_wp_admin', 'basic_auth_for_wp_admin_section' );
-    add_settings_field( 'basic_auth_for_wp_admin_password', esc_html__( 'Password', 'basic-auth-for-wp-admin' ), 'basic_auth_for_wp_admin_password_callback', 'basic_auth_for_wp_admin', 'basic_auth_for_wp_admin_section' );
+	$options  = get_option( 'basic_auth_for_wp_admin_options', array() );
+	$username = isset( $options['username'] ) ? (string) $options['username'] : '';
+	$hash     = isset( $options['password'] ) ? (string) $options['password'] : '';
+	if ( '' === $username || '' === $hash ) {
+		return; // Not configured yet: never lock the admin out.
+	}
+
+	$request_path = isset( $_SERVER['REQUEST_URI'] ) ? wp_parse_url( sanitize_text_field( wp_unslash( $_SERVER['REQUEST_URI'] ) ), PHP_URL_PATH ) : '';
+	$request_path = is_string( $request_path ) ? $request_path : '';
+
+	foreach ( basic_auth_for_wp_admin_bypass_paths() as $bypass ) {
+		if ( substr( $request_path, -strlen( $bypass ) ) === $bypass ) {
+			return;
+		}
+	}
+
+	$protected = false !== strpos( $request_path, '/wp-admin/' ) || substr( $request_path, -13 ) === '/wp-login.php';
+	if ( ! $protected ) {
+		return;
+	}
+
+	$given_user = isset( $_SERVER['PHP_AUTH_USER'] ) ? (string) wp_unslash( $_SERVER['PHP_AUTH_USER'] ) : null; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- compared with hash_equals, never output.
+	$given_pass = isset( $_SERVER['PHP_AUTH_PW'] ) ? (string) wp_unslash( $_SERVER['PHP_AUTH_PW'] ) : null; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- verified with password_verify, never output.
+
+	// Some FastCGI setups only pass the raw Authorization header.
+	if ( null === $given_user && isset( $_SERVER['HTTP_AUTHORIZATION'] ) && 0 === stripos( (string) $_SERVER['HTTP_AUTHORIZATION'], 'basic ' ) ) { // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+		$decoded = base64_decode( substr( (string) $_SERVER['HTTP_AUTHORIZATION'], 6 ), true ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized,WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_decode
+		if ( is_string( $decoded ) && false !== strpos( $decoded, ':' ) ) {
+			list( $given_user, $given_pass ) = explode( ':', $decoded, 2 );
+		}
+	}
+
+	$ok = null !== $given_user
+		&& null !== $given_pass
+		&& hash_equals( $username, $given_user )
+		&& password_verify( $given_pass, $hash );
+
+	if ( ! $ok ) {
+		nocache_headers();
+		header( 'WWW-Authenticate: Basic realm="Restricted area"' );
+		status_header( 401 );
+		exit( 'Authentication required.' );
+	}
 }
+add_action( 'init', 'basic_auth_for_wp_admin', 1 );
+
+/**
+ * Settings API.
+ */
+function basic_auth_for_wp_admin_options_init() {
+	register_setting(
+		'basic_auth_for_wp_admin_options',
+		'basic_auth_for_wp_admin_options',
+		array(
+			'type'              => 'array',
+			'sanitize_callback' => 'basic_auth_for_wp_admin_options_validate',
+		)
+	);
+	add_settings_section( 'basic_auth_for_wp_admin_section', __( 'Credentials', 'basic-auth-for-wp-admin' ), 'basic_auth_for_wp_admin_section_callback', 'basic_auth_for_wp_admin' );
+	add_settings_field( 'basic_auth_for_wp_admin_username', __( 'Username', 'basic-auth-for-wp-admin' ), 'basic_auth_for_wp_admin_username_callback', 'basic_auth_for_wp_admin', 'basic_auth_for_wp_admin_section' );
+	add_settings_field( 'basic_auth_for_wp_admin_password', __( 'Password', 'basic-auth-for-wp-admin' ), 'basic_auth_for_wp_admin_password_callback', 'basic_auth_for_wp_admin', 'basic_auth_for_wp_admin_section' );
+}
+add_action( 'admin_init', 'basic_auth_for_wp_admin_options_init' );
 
 function basic_auth_for_wp_admin_section_callback() {
-    echo '<p>' . esc_html__( 'Enter a username and password to use for basic authentication on the wp-admin and wp-login pages.', 'basic-auth-for-wp-admin' ) . '</p>';
+	echo '<p>' . esc_html__( 'Visitors who are not logged in must enter these credentials before reaching wp-login.php or wp-admin. Front-end AJAX, admin-post and cron are exempt.', 'basic-auth-for-wp-admin' ) . '</p>';
 }
 
 function basic_auth_for_wp_admin_username_callback() {
-    $options = get_option( 'basic_auth_for_wp_admin_options' );
-    echo '<input id="basic_auth_for_wp_admin_username" name="basic_auth_for_wp_admin_options[username]" size="40" type="text" value="' . esc_attr( $options['username'] ) . '" />';
+	$options = get_option( 'basic_auth_for_wp_admin_options', array() );
+	echo '<input id="basic_auth_for_wp_admin_username" name="basic_auth_for_wp_admin_options[username]" class="regular-text" type="text" autocomplete="off" value="' . esc_attr( isset( $options['username'] ) ? $options['username'] : '' ) . '" />';
 }
 
 function basic_auth_for_wp_admin_password_callback() {
-    $options = get_option( 'basic_auth_for_wp_admin_options' );
-    echo '<input id="basic_auth_for_wp_admin_password" name="basic_auth_for_wp_admin_options[password]" size="40" type="password" value="' . esc_attr( $options['password'] ) . '" />';
+	$options = get_option( 'basic_auth_for_wp_admin_options', array() );
+	$set     = ! empty( $options['password'] );
+	// The hash is never sent back to the browser. Empty field = keep current password.
+	echo '<input id="basic_auth_for_wp_admin_password" name="basic_auth_for_wp_admin_options[password]" class="regular-text" type="password" autocomplete="new-password" value="" placeholder="' . esc_attr( $set ? __( 'Leave empty to keep the current password', 'basic-auth-for-wp-admin' ) : '' ) . '" />';
+	if ( $set ) {
+		echo '<p class="description">' . esc_html__( 'A password is set.', 'basic-auth-for-wp-admin' ) . '</p>';
+	}
 }
 
+/**
+ * @param mixed $input Raw settings.
+ * @return array
+ */
 function basic_auth_for_wp_admin_options_validate( $input ) {
-    $input['username'] = sanitize_text_field( $input['username'] );
-    $options = get_option( 'basic_auth_for_wp_admin_options' );
-    if ($input['password'] != $options['password']) {
-        $input['password'] = password_hash($input['password'], PASSWORD_DEFAULT);
-    }
-    return $input;
+	$input   = is_array( $input ) ? $input : array();
+	$current = get_option( 'basic_auth_for_wp_admin_options', array() );
+	$out     = array(
+		'username' => isset( $input['username'] ) ? sanitize_text_field( $input['username'] ) : '',
+		'password' => isset( $current['password'] ) ? (string) $current['password'] : '',
+	);
+	$new_password = isset( $input['password'] ) ? (string) $input['password'] : '';
+	if ( '' !== $new_password ) {
+		$out['password'] = password_hash( $new_password, PASSWORD_DEFAULT );
+	}
+	return $out;
 }
+
 function basic_auth_for_wp_admin_options_page() {
-    if ( ! current_user_can( 'manage_options' ) ) {
-        wp_die( esc_html__( 'You do not have sufficient permissions to access this page.', 'basic-auth-for-wp-admin' ) );
-    }
-    ?>
-    <div class="wrap_basic_auth">
-        <img width="20%" src="<?php echo esc_url( plugin_dir_url( __FILE__ ) . '/img/evolurise_logo.png' ); ?>" alt="Evolurise logo">
-        <h2><?php echo esc_html__( 'Welcome to the Basic Auth for WP-Admin settings page', 'basic-auth-for-wp-admin' ); ?></h2>
-        <form action="options.php" method="post">
-            <?php
-            settings_fields( 'basic_auth_for_wp_admin_options' );
-            do_settings_sections( 'basic_auth_for_wp_admin' );
-            submit_button();
-            ?>
-        </form>
-        <p>Thank you for using our plugin, please rate it and visit our website <a href="https://www.evolurise.com">evolurise.com</a></p>
-    </div>
-    <?php
+	if ( ! current_user_can( 'manage_options' ) ) {
+		wp_die( esc_html__( 'You do not have sufficient permissions to access this page.', 'basic-auth-for-wp-admin' ) );
+	}
+	?>
+	<div class="wrap">
+		<h1><?php esc_html_e( 'Basic Auth for WP-Admin', 'basic-auth-for-wp-admin' ); ?></h1>
+		<form action="options.php" method="post">
+			<?php
+			settings_fields( 'basic_auth_for_wp_admin_options' );
+			do_settings_sections( 'basic_auth_for_wp_admin' );
+			submit_button();
+			?>
+		</form>
+	</div>
+	<?php
 }
 
 function basic_auth_for_wp_admin_menu() {
-    add_options_page( esc_html__( 'Basic Auth for WP-Admin', 'basic-auth-for-wp-admin' ), esc_html__( 'Basic Auth for WP-Admin', 'basic-auth-for-wp-admin' ), 'manage_options', 'basic_auth_for_wp_admin', 'basic_auth_for_wp_admin_options_page' );
+	add_options_page( __( 'Basic Auth for WP-Admin', 'basic-auth-for-wp-admin' ), __( 'Basic Auth', 'basic-auth-for-wp-admin' ), 'manage_options', 'basic_auth_for_wp_admin', 'basic_auth_for_wp_admin_options_page' );
 }
-
 add_action( 'admin_menu', 'basic_auth_for_wp_admin_menu' );
 
-
+function basic_auth_for_wp_admin_admin_styles( $hook ) {
+	if ( 'settings_page_basic_auth_for_wp_admin' === $hook ) {
+		wp_enqueue_style( 'basic-auth-for-wp-admin', plugin_dir_url( __FILE__ ) . 'styles_admin.css', array(), BASIC_AUTH_FOR_WP_ADMIN_VERSION );
+	}
+}
+add_action( 'admin_enqueue_scripts', 'basic_auth_for_wp_admin_admin_styles' );

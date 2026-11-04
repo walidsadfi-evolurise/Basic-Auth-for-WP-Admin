@@ -1,54 +1,28 @@
 === Basic Auth for WP-Admin ===
+Contributors: walidsadfi
+Tags: security, login, basic auth, brute force
+Requires at least: 5.9
+Tested up to: 6.9
+Requires PHP: 7.4
+Stable tag: 1.1.0
+License: GPLv2 or later
+License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Contributors: Walid SADFI, Evolurise
-Tags: security, basic auth, wp-admin, wp-login
-Requires at least: 3.0
-Tested up to: 6.1
-Stable tag: 1.0
-License: GPL2
-Requires PHP: 5.6.20
-
-Add an additional layer of security with this super light plugin that adds a basic authentication HTTP to the wp-admin and wp-login pages.
+HTTP Basic Authentication in front of wp-login.php and wp-admin for anonymous visitors. Front-end AJAX and cron keep working.
 
 == Description ==
 
-This plugin adds an additional layer of security to your WordPress website by adding a basic authentication HTTP to the wp-admin and wp-login pages. This means that before accessing these pages, users will be prompted to enter a username and password. This can help to prevent unauthorized access to your website's backend.
+Adds a second authentication layer before WordPress itself. Bots hammering wp-login.php get a 401 and never reach your login form. Logged-in users are not challenged. admin-ajax.php, admin-post.php, async-upload.php and wp-cron.php are exempt so front-end features keep working.
 
 == Installation ==
 
-Upload the plugin to the /wp-content/plugins/ directory.
-Activate the plugin through the 'Plugins' menu in WordPress.
-Go to the plugin settings page and configure the username and password that you want to use for the basic authentication.
-Save the settings and test the plugin by attempting to access the wp-admin or wp-login pages.
-== Frequently Asked Questions ==
-
-= How do I change the username and password for the basic authentication? =
-
-You can change the username and password for the basic authentication by going to the plugin settings page and updating the relevant fields.
-
-= Will this plugin work on my WordPress website? =
-
-This plugin has been tested with WordPress 3.0 and above, and should work on any website that meets this requirement.
+1. Upload the plugin and activate it.
+2. Settings → Basic Auth: set a username and a password.
 
 == Changelog ==
 
-= 1.0 =
-
-Initial release
-== Screenshots ==
-
-Basic Auth for WP-Admin settings page
-== Upgrade Notice ==
+= 1.1.0 =
+* Fix stylesheet printed on every page; fix password hash leak in settings; exempt admin-ajax/admin-post/async-upload/cron; constant-time comparison; Authorization header fallback.
 
 = 1.0 =
-
-Initial release
-== Credits ==
-
-This plugin was developed by Evolurise (https://www.evolurise.com/)
-
-== License ==
-
-This program is free software; you can redistribute it and/or modify it under the terms of the GNU General Public License, version 2, as published by the Free Software Foundation. This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License along with this program; if not, write to the Free Software Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301 USA.
+* Initial release.
