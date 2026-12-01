@@ -1,54 +1,67 @@
 === Basic Auth for WP-Admin ===
-
-Contributors: Walid SADFI, Evolurise
+Contributors: evolurise
 Tags: security, basic auth, wp-admin, wp-login
-Requires at least: 3.0
-Tested up to: 6.1
-Stable tag: 1.0
-License: GPL2
-Requires PHP: 5.6.20
+Requires at least: 5.0
+Tested up to: 7.1
+Requires PHP: 7.4
+Stable tag: 1.1.0
+License: GPLv2 or later
+License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Add an additional layer of security with this super light plugin that adds a basic authentication HTTP to the wp-admin and wp-login pages.
+Add an additional layer of security with this super light plugin that adds HTTP basic authentication to the wp-admin and wp-login pages.
 
 == Description ==
 
-This plugin adds an additional layer of security to your WordPress website by adding a basic authentication HTTP to the wp-admin and wp-login pages. This means that before accessing these pages, users will be prompted to enter a username and password. This can help to prevent unauthorized access to your website's backend.
+This plugin adds an additional layer of security to your WordPress website by adding HTTP basic authentication to the wp-admin and wp-login pages. Before reaching these pages, visitors are asked for a username and password by their browser. This helps to keep bots and brute-force attempts away from your login form.
+
+* Protects `wp-login.php` and `wp-admin/`.
+* Logged-in users are not asked again.
+* Front-end AJAX (`admin-ajax.php`), `admin-post.php`, the REST API and cron stay reachable, so themes and plugins such as WooCommerce keep working for visitors.
+* Nothing is enforced until a username and password are saved, so activating the plugin cannot lock you out.
+* The password is stored hashed and never printed back in the settings page.
+* Works on hosts running PHP as FastCGI/CGI, where the credentials arrive in the `Authorization` header.
 
 == Installation ==
 
-Upload the plugin to the /wp-content/plugins/ directory.
-Activate the plugin through the 'Plugins' menu in WordPress.
-Go to the plugin settings page and configure the username and password that you want to use for the basic authentication.
-Save the settings and test the plugin by attempting to access the wp-admin or wp-login pages.
+1. Upload the plugin to the `/wp-content/plugins/` directory, or install it from the Plugins screen.
+2. Activate the plugin through the 'Plugins' menu in WordPress.
+3. Go to Settings → Basic Auth for WP-Admin and set the username and password.
+4. Log out and open `/wp-login.php`: your browser asks for these credentials first.
+
 == Frequently Asked Questions ==
 
 = How do I change the username and password for the basic authentication? =
 
-You can change the username and password for the basic authentication by going to the plugin settings page and updating the relevant fields.
+Go to Settings → Basic Auth for WP-Admin. To keep the current password, leave the password field empty when you save.
 
-= Will this plugin work on my WordPress website? =
+= I forgot the basic auth password. How do I get back in? =
 
-This plugin has been tested with WordPress 3.0 and above, and should work on any website that meets this requirement.
+Rename or delete the `wp-content/plugins/basic-auth-for-wp-admin` folder over FTP or your hosting file manager. The plugin is deactivated and you can log in normally.
+
+= My host asks for the password in a loop =
+
+Some FastCGI setups do not pass the `Authorization` header to PHP at all. Add `SetEnvIf Authorization "(.*)" HTTP_AUTHORIZATION=$1` to your `.htaccess`, or ask your host to forward the header.
+
+== Screenshots ==
+
+1. Basic Auth for WP-Admin settings page
 
 == Changelog ==
 
+= 1.1.0 =
+* Fix: a stylesheet link was printed on every request, including feeds, AJAX and REST responses. The stylesheet is now loaded on the settings page only.
+* Fix: activating the plugin before saving credentials no longer blocks the login page.
+* Fix: front-end AJAX (`admin-ajax.php`) and `admin-post.php` are no longer blocked for visitors.
+* Fix: credentials sent through the `Authorization` header (FastCGI/CGI hosts) are accepted.
+* The stored password hash is no longer printed in the settings form; leave the field empty to keep the current password.
+* The browser prompt shows the site name.
+* Translations: the plugin can now be translated on translate.wordpress.org.
+* Tested up to WordPress 7.1.
+
 = 1.0 =
+* Initial release
 
-Initial release
-== Screenshots ==
-
-Basic Auth for WP-Admin settings page
 == Upgrade Notice ==
 
-= 1.0 =
-
-Initial release
-== Credits ==
-
-This plugin was developed by Evolurise (https://www.evolurise.com/)
-
-== License ==
-
-This program is free software; you can redistribute it and/or modify it under the terms of the GNU General Public License, version 2, as published by the Free Software Foundation. This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License along with this program; if not, write to the Free Software Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301 USA.
+= 1.1.0 =
+Stops the plugin from adding a stylesheet tag to every response and from blocking front-end AJAX. Your current username and password are kept.
